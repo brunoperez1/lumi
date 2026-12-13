@@ -1,0 +1,15 @@
+{
+  "name": "iptv-prototipo",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "mpegts.js": "^1.8.2"
+  },
+  "devDependencies": {
+    "@webos-tools/cli": "^3.2.6",
+    "esbuild": "^0.28.2"
+  }
+}

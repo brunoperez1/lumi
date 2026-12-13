@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Trailer</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#07080b;color:#fff;font:16px Arial,sans-serif}
+    .screen{width:100%;height:100vh;background:#000}.screen iframe{display:block;width:100%;height:100%;border:0}
+    .status{position:absolute;left:16px;bottom:16px;color:#fff;background:#000b;font-size:14px}
+  </style>
+</head>
+<body>
+  <div class="screen"><div id="player"></div></div>
+  <span class="status" aria-live="polite"></span>
+  <script>
+    (function(){
+      var id=new URLSearchParams(location.search).get('video')||'';
+      var status=document.querySelector('.status'),player;
+      function send(message){window.parent.postMessage(message,'*')}
+      function close(){send({type:'lumi-trailer-close'})}
+      function toggle(){if(!player)return;var state=player.getPlayerState();if(state===1)player.pauseVideo();else player.playVideo()}
+      window.addEventListener('message',function(e){if(e.source!==window.parent||!e.data||!player)return;if(e.data.type==='lumi-trailer-toggle')toggle();if(e.data.type==='lumi-trailer-seek')player.seekTo(Math.max(0,player.getCurrentTime()+Number(e.data.seconds||0)),true)});
+      document.addEventListener('keydown',function(e){if(e.key==='Escape'||e.keyCode===461||e.keyCode===10009){e.preventDefault();close()}});
+      if(!/^[A-Za-z0-9_-]{11}$/.test(id)){status.textContent='Trailer inválido.';return}
+      window.onYouTubeIframeAPIReady=function(){player=new YT.Player('player',{videoId:id,host:'https://www.youtube-nocookie.com',playerVars:{autoplay:1,playsinline:1,controls:0,origin:location.origin},events:{onReady:function(e){e.target.getIframe().setAttribute('tabindex','-1');send({type:'lumi-trailer-ready'});e.target.playVideo()},onStateChange:function(e){send({type:'lumi-trailer-state',playing:e.data===1})},onError:function(e){status.textContent='Não foi possível reproduzir este trailer.';send({type:'lumi-trailer-error',code:e.data})}}})};
+      var script=document.createElement('script');script.src='https://www.youtube.com/iframe_api';script.onerror=function(){status.textContent='Não foi possível carregar o player do YouTube.'};document.head.appendChild(script);
+    })();
+  </script>
+</body>
+</html>

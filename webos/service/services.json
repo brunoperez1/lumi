@@ -1,0 +1,5 @@
+{
+  "id": "com.lumi.tv.service",
+  "description": "Serviço local do LUMI",
+  "services": [{"name": "com.lumi.tv.service", "description": "Catálogo e metadados"}]
+}

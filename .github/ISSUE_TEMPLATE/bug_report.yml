@@ -1,0 +1,26 @@
+name: Relatar um problema
+description: Conte o que aconteceu durante o uso do LUMI.
+title: '[Erro] '
+body:
+  - type: textarea
+    id: descricao
+    attributes:
+      label: O que aconteceu?
+      description: Descreva o problema e o que esperava que acontecesse.
+    validations:
+      required: true
+  - type: textarea
+    id: passos
+    attributes:
+      label: Como reproduzir
+      placeholder: Descreva os passos para encontrar o problema.
+  - type: input
+    id: dispositivo
+    attributes:
+      label: Dispositivo e versão
+      placeholder: Ex. LG webOS, modelo da TV e versão do app
+  - type: textarea
+    id: adicional
+    attributes:
+      label: Informações adicionais
+      description: Adicione imagens ou detalhes úteis, sem URLs de listas, senhas ou chaves de API.

@@ -1,0 +1,10 @@
+{
+  "dependencies": {
+    "abort-controller": "^3.0.0",
+    "node-fetch": "^2.7.0"
+  },
+  "name": "com.lumi.tv.service",
+  "version": "0.1.0",
+  "main": "main.js",
+  "private": true
+}

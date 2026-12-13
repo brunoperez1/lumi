@@ -1,0 +1,84 @@
+let vodState=null;
+let vodStack=[];
+let vodRequest=0;
+let vodOriginScroll=0;
+
+function showDetails(item){
+ if(vodState)vodStack.push(vodState.item);else {vodStack=[];vodOriginScroll=window.scrollY}
+ openVod(item);
+}
+function leaveVod(){
+ const overlay=document.querySelector('.overlay');if(overlay){overlay.remove();return}
+ if(document.querySelector('.trailer-overlay')){document.querySelector('.trailer-overlay').remove();return}
+ if(!vodState)return;
+ if(vodStack.length){openVod(vodStack.pop());return}
+ vodState=null;vodRequest++;if(category==='area')renderArea();else render();window.scrollTo(0,vodOriginScroll);
+}
+document.addEventListener('keydown',event=>{
+ if(!vodState)return;
+ if(!['Escape','Backspace','BrowserBack'].includes(event.key)&&![461,10009].includes(event.keyCode))return;
+ if(event.key==='Backspace'&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))return;
+ event.preventDefault();leaveVod();
+});
+function vodCarousel(title,items,renderItem,kind){
+ if(!items.length)return '';
+ return '<section class="vod-section"><h2>'+esc(title)+'</h2><div class="vod-carousel"><button class="vod-arrow vod-prev" type="button" data-vod-scroll="'+kind+'" data-dir="-1" aria-label="Ver itens anteriores">&#8249;</button><div class="vod-row" data-vod-row="'+kind+'">'+items.map(renderItem).join('')+'</div><button class="vod-arrow vod-next" type="button" data-vod-scroll="'+kind+'" data-dir="1" aria-label="Ver próximos itens">&#8250;</button></div></section>';
+}
+function bindVodRows(root){root.querySelectorAll('[data-vod-scroll]').forEach(button=>button.onclick=()=>{const row=root.querySelector('[data-vod-row="'+button.dataset.vodScroll+'"]');row.scrollBy({left:Number(button.dataset.dir)*Math.max(250,row.clientWidth*.8),behavior:'smooth'})})}
+function openVod(item){
+ stopLive();const id=++vodRequest;vodState={item,selected:item,episodes:[],info:null};
+ app.innerHTML='<main class="vod-page"><div class="vod-background"></div><div class="vod-shell"><div class="vod-top"><button class="vod-back" id="vod-back">&#8249; Voltar</button><span class="logo">LUMI<span>.</span></span></div><section class="vod-player"><video controls playsinline preload="metadata"></video><div class="vod-player-placeholder">Escolha iniciar para assistir</div></section><section class="vod-summary"><span class="eyebrow">'+(item.category==='series'?'SÉRIE':'FILME')+'</span><h1>'+esc(item.name)+'</h1><p class="vod-episode-label"></p><div class="vod-meta"></div><p class="vod-plot notice">Carregando informações...</p><div class="vod-buttons"><button class="primary vod-start">&#9654; Iniciar</button><button class="secondary vod-restart" hidden>Assistir desde o início</button><button class="secondary vod-favorite"></button></div><p class="vod-error error" role="alert"></p></section><div class="vod-episodes"></div><div class="vod-cast"></div><div class="vod-videos"></div><div class="vod-related"></div><div class="tmdb-credit"><img src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg" alt="TMDB"><span>This product uses the TMDB API but is not endorsed or certified by TMDB.</span></div></div></main>';
+ window.scrollTo(0,0);document.querySelector('#vod-back').onclick=leaveVod;bindFavorite(document.querySelector('.vod-favorite'),item);
+ const video=document.querySelector('.vod-player video');
+ function updateButtons(){const selected=vodState.selected,saved=Number(localStorage.getItem(progressKey(selected)))||0;document.querySelector('.vod-start').innerHTML='&#9654; '+(saved>5?'Continuar assistindo':'Iniciar');document.querySelector('.vod-restart').hidden=!(saved>5)}
+ function play(reset){const selected=vodState.selected,storageKey=progressKey(selected),at=reset?0:Number(localStorage.getItem(storageKey))||0;if(reset)localStorage.removeItem(storageKey);document.querySelector('.vod-error').textContent='';document.querySelector('.vod-player-placeholder').hidden=true;video.src=selected.url;video.onloadedmetadata=()=>{if(at&&Number.isFinite(video.duration)&&at<video.duration-5)video.currentTime=at};video.onplaying=()=>{addHistory(item);if(item.seriesKey)localStorage.setItem('lumi:last:'+profile.id+':'+item.seriesKey,streamId(selected))};video.ontimeupdate=()=>{if(video.currentTime>0)localStorage.setItem(storageKey,String(video.currentTime))};video.onended=()=>localStorage.removeItem(storageKey);video.onerror=()=>{document.querySelector('.vod-error').textContent='Não foi possível reproduzir este vídeo.'};video.play().catch(()=>{document.querySelector('.vod-error').textContent='Não foi possível iniciar a reprodução.'});video.scrollIntoView({behavior:'smooth',block:'start'})}
+ document.querySelector('.vod-start').onclick=()=>play(false);document.querySelector('.vod-restart').onclick=()=>play(true);
+ if(item.category==='series'&&item.seriesKey){
+  const target=document.querySelector('.vod-episodes');target.innerHTML='<p class="notice">Carregando episódios...</p>';document.querySelector('.vod-start').disabled=true;
+  api('/api/catalog/'+profile.id+'/episodes?'+new URLSearchParams({key:item.seriesKey})).then(({episodes})=>{if(id!==vodRequest)return;vodState.episodes=episodes;if(!episodes.length){target.innerHTML='<p class="notice">Episódios indisponíveis.</p>';return}const last=localStorage.getItem('lumi:last:'+profile.id+':'+item.seriesKey);vodState.selected=episodes.find(e=>streamId(e)===last)||episodes[0];document.querySelector('.vod-start').disabled=false;updateButtons();drawEpisodes();loadVodInfo(id)}).catch(()=>{if(id===vodRequest)target.innerHTML='<p class="notice">Não foi possível carregar os episódios.</p>'});
+ }else {updateButtons();loadVodInfo(id)}
+}
+function drawEpisodes(){
+ const target=document.querySelector('.vod-episodes'),episodes=vodState.episodes,current=vodState.selected;
+ const seasons=[...new Set(episodes.map(e=>e.season))].sort((a,b)=>a-b);
+ target.innerHTML='<div class="season-heading"><h2>Temporadas e episódios</h2><label><span class="sr-only">Temporada</span><select class="season-select">'+seasons.map(n=>'<option value="'+n+'" '+(n===current.season?'selected':'')+'>Temporada '+n+'</option>').join('')+'</select></label></div><div class="episode-list"></div>';
+ const select=target.querySelector('select'),list=target.querySelector('.episode-list');
+ const state=vodState;state.seasonMetadata=state.seasonMetadata||new Map();state.seasonPending=state.seasonPending||new Set();
+ const draw=()=>{const season=Number(select.value),metadata=state.seasonMetadata.get(season);
+  list.innerHTML=episodes.map((e,i)=>{if(e.season!==season)return '';const details=metadata?.find(x=>x.episode===e.episode);const title=details?.name||e.episodeTitle;const summary=details?.overview||(metadata?'Sinopse indisponível.':'Carregando sinopse...');return '<button class="episode-item '+(e===state.selected?'selected':'')+'" data-episode="'+i+'"><span class="episode-number">'+e.episode+'</span>'+(details?.still?'<img class="episode-still" src="'+esc(details.still)+'" alt="" loading="lazy">':'')+'<span class="episode-info"><strong>Episódio '+e.episode+(title?' · '+esc(title):'')+'</strong><small>Temporada '+e.season+(details?.overviewLanguage==='en-US'?' · Sinopse em inglês':'')+'</small><span class="episode-summary">'+esc(summary)+'</span></span><span class="episode-play">&#9654;</span></button>'}).join('');
+  list.querySelectorAll('[data-episode]').forEach(button=>button.onclick=()=>{const video=document.querySelector('.vod-player video');video.pause();video.removeAttribute('src');video.load();document.querySelector('.vod-player-placeholder').hidden=false;state.selected=episodes[Number(button.dataset.episode)];document.querySelector('.vod-start').innerHTML='&#9654; '+((Number(localStorage.getItem(progressKey(state.selected)))||0)>5?'Continuar assistindo':'Iniciar');document.querySelector('.vod-restart').hidden=!((Number(localStorage.getItem(progressKey(state.selected)))||0)>5);draw();loadVodInfo(vodRequest)});
+  if(!metadata&&!state.seasonPending.has(season)){state.seasonPending.add(season);const item=state.item,params=new URLSearchParams({id:streamId(item),name:item.name,group:item.group,season:String(season)});api('/api/provider/'+profile.id+'/season?'+params).then(data=>{state.seasonMetadata.set(season,data.episodes||[]);if(vodState===state&&list.isConnected&&Number(select.value)===season)draw()}).catch(()=>{state.seasonMetadata.set(season,[]);if(vodState===state&&list.isConnected&&Number(select.value)===season)draw()}).finally(()=>state.seasonPending.delete(season))}
+ };select.onchange=draw;draw();
+}
+async function loadVodInfo(pageId){
+ const state=vodState,item=state.item,selected=state.selected;const params=new URLSearchParams({id:streamId(item),type:item.category,name:item.name,group:item.group});
+ if(Number.isInteger(selected.season)&&Number.isInteger(selected.episode)){params.set('season',selected.season);params.set('episode',selected.episode)}
+ const label=document.querySelector('.vod-episode-label');label.textContent=Number.isInteger(selected.season)?'Temporada '+selected.season+' · Episódio '+selected.episode+(selected.episodeTitle?' — '+selected.episodeTitle:''):'';
+ try{
+  const nativeParams=new URLSearchParams({id:streamId(item),type:item.category,name:item.name});
+  const [native,full]=await Promise.allSettled([api('/api/provider/'+profile.id+'/details?'+nativeParams),api('/api/provider/'+profile.id+'/full?'+params)]);
+  if(pageId!==vodRequest||vodState!==state||state.selected!==selected)return;
+  const source=native.status==='fulfilled'?native.value.details:null,result=full.status==='fulfilled'?full.value:null,d=result?.details||{};state.info=d;
+  const ep=d.episode;if(ep?.name&&Number.isInteger(selected.episode))label.textContent='Temporada '+selected.season+' · Episódio '+selected.episode+' — '+ep.name;
+  const plot=ep?.overview||source?.plot||d.overview||'Sinopse indisponível.',english=ep?.overview?ep.overviewLanguage==='en-US':!source?.plot&&d.overviewLanguage==='en-US';
+  document.querySelector('.vod-plot').textContent=(english?'Sinopse em inglês: ':'')+plot;
+  const meta=[d.year||source?.year?.slice(0,4),d.runtime?d.runtime+' min':'',d.rating?'★ '+Number(d.rating).toFixed(1):''].filter(Boolean).join('  ·  ');
+  document.querySelector('.vod-meta').innerHTML='<span>'+esc(meta)+'</span>'+(d.genre||source?.genre?'<p><strong>Gênero:</strong> '+esc(d.genre||source.genre)+'</p>':'')+(d.directors||source?.director?'<p><strong>Direção:</strong> '+esc(d.directors||source.director)+'</p>':'');
+  if(d.backdrop)document.querySelector('.vod-background').style.backgroundImage='linear-gradient(180deg,rgba(9,10,14,.58),#090a0e 90%),url("'+d.backdrop+'")';
+  drawVodExtras(d,result?.related||[]);
+ }catch{if(pageId===vodRequest&&vodState===state)document.querySelector('.vod-plot').textContent='Informações indisponíveis.'}
+}
+function drawVodExtras(info,related){
+ const cast=info.cast||[],videos=info.videos||[];
+ const castRoot=document.querySelector('.vod-cast');castRoot.innerHTML=vodCarousel('Elenco',cast,(a,i)=>'<button class="vod-actor" data-person="'+i+'">'+(a.photo?'<img src="'+esc(a.photo)+'" alt="" loading="lazy">':'<span class="cast-placeholder">&#9786;</span>')+'<strong>'+esc(a.name)+'</strong><small>'+esc(a.character)+'</small></button>','cast');
+ castRoot.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>openPerson(cast[Number(b.dataset.person)]));bindVodRows(castRoot);
+ const videoRoot=document.querySelector('.vod-videos');videoRoot.innerHTML=vodCarousel('Trailers e conteúdos adicionais',videos,(v,i)=>'<button class="vod-trailer" data-trailer="'+i+'"><img src="https://i.ytimg.com/vi/'+esc(v.key)+'/mqdefault.jpg" alt="" loading="lazy"><span>&#9654;</span><strong>'+esc(v.name)+'</strong><small>'+esc(v.type)+'</small></button>','trailers');
+ videoRoot.querySelectorAll('[data-trailer]').forEach(b=>b.onclick=()=>openTrailer(videos[Number(b.dataset.trailer)]));bindVodRows(videoRoot);
+ const relatedRoot=document.querySelector('.vod-related');relatedRoot.innerHTML=vodCarousel('Conteúdos relacionados',related,(x,i)=>'<button class="vod-related-card" data-related="'+i+'"><img src="'+esc(x.logo)+'" alt="" loading="lazy" referrerpolicy="no-referrer"><strong>'+esc(x.name)+'</strong></button>','related');
+ relatedRoot.querySelectorAll('[data-related]').forEach(b=>b.onclick=()=>showDetails(related[Number(b.dataset.related)]));bindVodRows(relatedRoot);
+}
+async function openPerson(actor){
+ const m=modal('<div class="modal person-modal"><div class="actions"><button class="ghost" data-close>✕ Fechar</button></div><div class="person-header">'+(actor.photo?'<img src="'+esc(actor.photo)+'" alt="">':'')+'<div><span class="eyebrow">ELENCO</span><h2>'+esc(actor.name)+'</h2><p class="person-meta notice">Carregando informações...</p></div></div><p class="person-bio notice"></p></div>');
+ try{const data=await api('/api/provider/'+profile.id+'/person?'+new URLSearchParams({person:actor.id}));if(!m.isConnected)return;const p=data.person;m.querySelector('.person-meta').textContent=[p?.birthday,p?.birthplace,p?.biography&&p.biographyLanguage==='en-US'?'Biografia em inglês':''].filter(Boolean).join(' · ');m.querySelector('.person-bio').textContent=p?.biography||'Biografia indisponível.'}catch{if(m.isConnected)m.querySelector('.person-meta').textContent='Informações indisponíveis.'}
+}
+function openTrailer(trailer){const box=document.createElement('div');box.className='overlay trailer-overlay';box.innerHTML='<div class="modal trailer-modal"><div class="actions"><button class="ghost" data-trailer-close>✕ Fechar</button></div><h2>'+esc(trailer.name)+'</h2><iframe title="'+esc(trailer.name)+'" src="https://www.youtube-nocookie.com/embed/'+esc(trailer.key)+'?autoplay=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>';document.body.appendChild(box);box.onclick=e=>{if(e.target===box||e.target.closest('[data-trailer-close]'))box.remove()}}

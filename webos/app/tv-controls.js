@@ -1,0 +1,121 @@
+(function(){
+ 'use strict';
+ function prepareInputs(){
+  document.querySelectorAll('input:not([data-tv-input]),textarea:not([data-tv-input])').forEach(function(input){
+   if(['checkbox','radio','button','submit','range','file','hidden'].includes(input.type)||input.readOnly)return;
+   input.dataset.tvInput='ready';input.readOnly=true;
+   function edit(){if(!input.readOnly)return;input.blur();input.readOnly=false;input.focus()}
+   input.addEventListener('click',edit);
+   input.addEventListener('keydown',function(event){if(input.readOnly&&(event.key==='Enter'||event.keyCode===13)){event.preventDefault();event.stopPropagation();edit()}});
+   input.addEventListener('blur',function(){input.readOnly=true});
+  });
+ }
+ const inputObserver=new MutationObserver(prepareInputs);inputObserver.observe(document.getElementById('app'),{childList:true,subtree:true});inputObserver.observe(document.body,{childList:true});prepareInputs();
+ function openSelect(select){
+  if(document.querySelector('.tv-select-overlay'))return;
+  const overlay=document.createElement('div');overlay.className='overlay tv-select-overlay';overlay.returnFocus=select;
+  const dialog=document.createElement('div');dialog.className='modal tv-select-dialog';dialog.setAttribute('role','dialog');dialog.setAttribute('aria-label',select.id==='group'?'Escolher categoria':'Escolher opção');
+  const title=document.createElement('h2');title.textContent=select.id==='group'?'Categorias':'Escolha uma opção';dialog.appendChild(title);
+  const list=document.createElement('div');list.className='tv-select-list';
+  Array.from(select.options).forEach(function(option){if(option.disabled)return;const button=document.createElement('button');button.type='button';button.textContent=option.textContent;button.className=option.selected?'selected':'';button.onclick=function(){const changed=select.value!==option.value;select.value=option.value;overlay.remove();if(changed)select.dispatchEvent(new Event('change',{bubbles:true}));if(select.isConnected)select.focus()};list.appendChild(button)});
+  dialog.appendChild(list);const cancel=document.createElement('button');cancel.type='button';cancel.className='secondary tv-select-cancel';cancel.textContent='Cancelar';cancel.onclick=function(){overlay.remove();if(select.isConnected)select.focus()};dialog.appendChild(cancel);overlay.appendChild(dialog);document.body.appendChild(overlay);const selected=list.querySelector('.selected')||list.querySelector('button');if(selected)selected.focus();
+ }
+ document.addEventListener('click',function(event){const select=event.target.closest('select');if(select&&!select.disabled){event.preventDefault();event.stopPropagation();openSelect(select)}},true);
+ document.addEventListener('keydown',function(event){const select=event.target.closest('select');if(!select||select.disabled)return;if(event.key==='Enter'||event.key===' '||event.keyCode===13){event.preventDefault();event.stopPropagation();openSelect(select)}},true);
+ let lastInteraction=Date.now(),catalogRun=0;
+ ['keydown','pointerdown','wheel'].forEach(function(type){document.addEventListener(type,function(){lastInteraction=Date.now()},{passive:true})});
+ const originalShowProfiles=showProfiles;
+ showProfiles=async function(){catalogRun++;const banner=document.querySelector('.tv-import-status');if(banner)banner.remove();return originalShowProfiles()};
+ const originalOpenProfile=openProfile;
+ openProfile=async function(id){
+  const run=++catalogRun;await originalOpenProfile(id);if(run!==catalogRun||!profile||profile.id!==id)return;
+  let lastSignature=groups.map(g=>g.category+'|'+g.name+'|'+g.count).join(';'),lastComplete=catalogComplete,pendingUpdate=false,firstCheck=true;
+  async function check(){
+   if(run!==catalogRun||!profile||profile.id!==id)return;
+   try{
+    const data=await api('/api/catalog/'+id+'/groups');if(run!==catalogRun||!profile||profile.id!==id)return;
+    const signature=data.groups.map(g=>g.category+'|'+g.name+'|'+g.count).join(';');
+    const changed=signature!==lastSignature||!!data.complete!==lastComplete;
+    if(changed){groups=data.groups;pendingUpdate=true;lastSignature=signature;lastComplete=!!data.complete;catalogComplete=lastComplete}
+    if((changed||firstCheck)&&data.groups.some(g=>g.category==='series')&&category!=='series'&&posterWarmed.size<12){api('/api/catalog/'+id+'/rows?category=series').then(function(result){if(run===catalogRun&&profile&&profile.id===id)warmSeriesPosters(result.rows)}).catch(function(){})}firstCheck=false;
+    const banner=document.querySelector('.tv-import-status');if(banner)banner.remove();
+    const waitingForRows=category!=='tv'&&category!=='area'&&!group&&!query&&!rows.length;
+    const canUpdate=(waitingForRows||Date.now()-lastInteraction>8000)&&!document.querySelector('.overlay')&&!(typeof vodState!=='undefined'&&vodState)&&category!=='area'&&!(category==='tv'&&selectedLive!==null);
+    if(pendingUpdate&&canUpdate){const y=window.scrollY,focus=document.activeElement,card=focus&&focus.getAttribute('data-card'),live=focus&&focus.getAttribute('data-live');await refresh();window.scrollTo(0,y);const restore=card!==null?'[data-card="'+card+'"]':live!==null?'[data-live="'+live+'"]':null;if(restore){const el=document.querySelector(restore);if(el)el.focus({preventScroll:true})}pendingUpdate=false}
+    if(!data.complete||pendingUpdate)setTimeout(check,waitingForRows?1500:4000);
+   }catch(e){setTimeout(check,12000)}
+  }
+  check();
+ };
+ playLive=function(item,video){
+  stopLive();video.pause();video.removeAttribute('src');video.load();
+  const message=document.querySelector('#live-placeholder');message.hidden=false;message.textContent='Carregando canal...';
+  video.onplaying=function(){message.hidden=true;addHistory(item)};
+  video.onerror=function(){message.hidden=false;message.textContent='Não foi possível reproduzir este canal.'};
+  try{const url=new URL(item.url);if(!/\.m3u8$/i.test(url.pathname))url.pathname=url.pathname.replace(/\.(ts|m3u8)$/i,'')+'.m3u8';video.src=url.href;video.play().catch(function(){message.hidden=false;message.textContent='Não foi possível iniciar o canal.'})}catch(e){message.textContent='Endereço do canal inválido.'}
+ };
+ openTrailer=function(trailer){
+  if(!trailer||!/^[\w-]{11}$/.test(trailer.key))return;
+  const box=document.createElement('div');box.className='overlay trailer-overlay';
+  const embed='https://lumi-trailers.vercel.app/?video='+encodeURIComponent(trailer.key);
+  box.innerHTML='<div class="modal trailer-modal"><div class="actions"><button class="ghost" data-trailer-close>✕ Fechar</button></div><h2>'+esc(trailer.name)+'</h2><iframe title="'+esc(trailer.name)+'" src="'+esc(embed)+'" tabindex="-1" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe><div class="trailer-actions"><button type="button" data-trailer-seek="-10" aria-label="Retroceder 10 segundos"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 10V4L2 10l6 6v-5c4-4 11-3 14 1a10 10 0 0 1-1 13"/><text x="11" y="22">10</text></svg></button><button type="button" data-trailer-toggle aria-label="Pausar"><svg viewBox="0 0 32 32" aria-hidden="true"><path class="trailer-pause" d="M7 5h6v22H7zm12 0h6v22h-6z"/></svg></button><button type="button" data-trailer-seek="10" aria-label="Avançar 10 segundos"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M24 10V4l6 6-6 6v-5c-4-4-11-3-14 1a10 10 0 0 0 1 13"/><text x="11" y="22">10</text></svg></button><button class="secondary trailer-youtube" data-trailer-youtube>Abrir no YouTube</button></div><p class="notice trailer-feedback">Se este trailer não abrir aqui, você pode assisti-lo no YouTube da TV.</p></div>';
+  document.body.appendChild(box);const close=()=>box.remove();box.addEventListener('click',event=>{if(event.target===box||event.target.closest('[data-trailer-close]'))close()});
+  box.querySelector('[data-trailer-toggle]').onclick=function(){const frame=box.querySelector('iframe');if(frame&&frame.contentWindow)frame.contentWindow.postMessage({type:'lumi-trailer-toggle'},'https://lumi-trailers.vercel.app')};
+  box.querySelectorAll('[data-trailer-seek]').forEach(function(button){button.onclick=function(){const frame=box.querySelector('iframe');if(frame&&frame.contentWindow)frame.contentWindow.postMessage({type:'lumi-trailer-seek',seconds:Number(button.dataset.trailerSeek)},'https://lumi-trailers.vercel.app')}});
+  box.querySelector('[data-trailer-youtube]').onclick=function(){if(!window.webOS||!webOS.service)return;webOS.service.request('luna://com.webos.applicationManager',{method:'launch',parameters:{id:'youtube.leanback.v4',params:{contentTarget:'v='+trailer.key}},onFailure:function(){box.querySelector('.trailer-feedback').textContent='Não foi possível abrir o YouTube nesta TV.'}})};
+  box.querySelector('[data-trailer-toggle]').focus({preventScroll:true});
+ };
+ window.addEventListener('message',function(event){
+  if(event.origin!=='https://lumi-trailers.vercel.app')return;
+  const box=document.querySelector('.trailer-overlay');if(!box)return;
+  const frame=box.querySelector('iframe');if(!frame||event.source!==frame.contentWindow||!event.data)return;
+  if(event.data.type==='lumi-trailer-close'){box.remove();return}
+  if(event.data.type==='lumi-trailer-ready'){const button=box.querySelector('[data-trailer-toggle]');if(button)button.focus({preventScroll:true});return}
+  if(event.data.type==='lumi-trailer-state'){const button=box.querySelector('[data-trailer-toggle]');if(button){button.setAttribute('aria-label',event.data.playing?'Pausar':'Reproduzir');button.querySelector('path').setAttribute('d',event.data.playing?'M7 5h6v22H7zm12 0h6v22h-6z':'M8 4v24l19-12z')}return}
+  if(event.data.type==='lumi-trailer-error'){const feedback=box.querySelector('.trailer-feedback');if(feedback)feedback.textContent='Este trailer não pôde ser reproduzido aqui. Você pode tentar no YouTube da TV.'}
+ });
+ window.addEventListener('blur',function(){setTimeout(function(){const box=document.querySelector('.trailer-overlay');if(!box)return;const frame=box.querySelector('iframe');if(document.activeElement===frame){const button=box.querySelector('[data-trailer-toggle]');if(button)button.focus({preventScroll:true})}},0)});
+ function isVisible(el){const r=el.getBoundingClientRect(),s=getComputedStyle(el);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'&&!el.disabled}
+ document.addEventListener('keydown',function(event){
+  if(document.querySelector('.vod-player.is-tv-fullscreen')&&typeof window.lumiPlayerReveal==='function'){window.lumiPlayerReveal(event);if(event.defaultPrevented)return}
+  const back=event.keyCode===461||event.keyCode===10009||event.key==='BrowserBack'||event.key==='Escape';
+  if(back){
+   event.preventDefault();event.stopPropagation();
+   const current=document.activeElement;if(current&&/INPUT|TEXTAREA/.test(current.tagName)&&current.type!=='range'&&!current.readOnly){current.blur();return}
+   const fullscreen=document.querySelector('.vod-player.is-tv-fullscreen');if(fullscreen){fullscreen.classList.remove('is-tv-fullscreen');const button=fullscreen.querySelector('.tv-player-surface');if(button){button.hidden=false;button.focus()}return}
+   const liveFullscreen=document.querySelector('.preview-box.is-tv-fullscreen');if(liveFullscreen){liveFullscreen.classList.remove('is-tv-fullscreen');const button=liveFullscreen.querySelector('#fullscreen');if(button){button.title='Tela cheia';button.focus()}return}
+   const overlay=document.querySelector('.overlay');if(overlay){const target=overlay.returnFocus;overlay.remove();if(target&&target.isConnected)target.focus();return}
+   if(typeof vodState!=='undefined'&&vodState){leaveVod();return}
+   if(category==='area'&&areaType){areaType='';renderArea();return}
+   if(profile&&(group||query)){group='';query='';refresh();return}
+   if(profile){showProfiles();return}
+   if(window.webOS&&webOS.platformBack)webOS.platformBack();return;
+  }
+  const dirs={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]},codes={37:[-1,0],39:[1,0],38:[0,-1],40:[0,1]};const dir=dirs[event.key]||codes[event.keyCode];if(!dir)return;
+  const current=document.activeElement;
+  if(current&&current.tagName==='SELECT')event.preventDefault();
+  const fullPlayer=document.querySelector('.vod-player.is-tv-fullscreen');
+  if(fullPlayer){
+   const bar=fullPlayer.querySelector('.tv-progress'),exit=fullPlayer.querySelector('.tv-fullscreen-exit'),buttons=[...fullPlayer.querySelectorAll('.tv-video-back,.tv-video-toggle,.tv-video-forward')];
+   if(current===bar){if(dir[0]){event.preventDefault();bar.value=String(Math.max(Number(bar.min),Math.min(Number(bar.max),Number(bar.value)+dir[0]*10)));bar.dispatchEvent(new Event('input',{bubbles:true}));return}event.preventDefault();(dir[1]>0?buttons[1]:exit).focus();return}
+   const index=buttons.indexOf(current);if(index>=0){event.preventDefault();if(dir[0])buttons[Math.max(0,Math.min(buttons.length-1,index+dir[0]))].focus();else if(dir[1]<0)(bar.disabled?exit:bar).focus();return}
+   if(current===exit){event.preventDefault();if(dir[1]>0)(bar.disabled?buttons[1]:bar).focus();return}
+   event.preventDefault();buttons[1].focus();return;
+  }
+  if(current&&current.classList.contains('tv-progress')){if(dir[0]){event.preventDefault();current.value=String(Math.max(Number(current.min),Math.min(Number(current.max),Number(current.value)+dir[0]*10)));current.dispatchEvent(new Event('input',{bubbles:true}));return}if(dir[1]===1){event.preventDefault();const toggle=document.querySelector('.tv-video-toggle');if(toggle)toggle.focus();return}}
+  if(current&&current.closest('.tv-player-actions')&&dir[1]===-1){const progress=document.querySelector('.tv-progress:not([disabled])');if(progress){event.preventDefault();progress.focus();return}}
+  if(current&&(/INPUT|TEXTAREA/.test(current.tagName)&&!current.readOnly))return;
+  if(current&&(current.classList.contains('tv-player-play')||current.classList.contains('tv-player-surface'))&&dir[1]===1){const target=document.querySelector('.vod-start');if(target&&!target.disabled){event.preventDefault();target.focus();target.scrollIntoView({block:'nearest'});return}}
+  if(current&&current.closest('.vod-buttons')&&dir[1]===-1){const target=document.querySelector('.tv-player-play:not([hidden])')||document.querySelector('.tv-player-surface:not([hidden])');if(target){event.preventDefault();target.focus();target.scrollIntoView({block:'nearest'});return}}
+  if(current&&current.classList.contains('vod-back')&&dir[1]===1){const target=document.querySelector('.tv-player-play:not([hidden])')||document.querySelector('.tv-player-surface:not([hidden])');if(target){event.preventDefault();target.focus();target.scrollIntoView({block:'nearest'});return}}
+  if(current&&(current.classList.contains('tv-player-play')||current.classList.contains('tv-player-surface'))&&dir[1]===-1){const target=document.querySelector('.vod-back');if(target){event.preventDefault();target.focus();target.scrollIntoView({block:'nearest'});return}}
+  const scope=document.querySelector('.overlay')||document.querySelector('.trailer-overlay')||app;
+  const candidates=[...scope.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),video[controls],[tabindex="0"]')].filter(isVisible);
+  if(!candidates.length)return;const r=current&&current!==document.body?current.getBoundingClientRect():null;
+  if(!r||!r.width){event.preventDefault();const near=candidates.find(x=>{const a=x.getBoundingClientRect();return a.top>=0&&a.top<innerHeight})||candidates[0];near.focus();return}
+  const cx=r.left+r.width/2,cy=r.top+r.height/2;let best=null,bestScore=Infinity;
+  for(const candidate of candidates){if(candidate===current)continue;const b=candidate.getBoundingClientRect(),dx=b.left+b.width/2-cx,dy=b.top+b.height/2-cy;const primary=dir[0]?dx*dir[0]:dy*dir[1],secondary=Math.abs(dir[0]?dy:dx);if(primary<=2)continue;const score=primary+secondary*2.4;if(score<bestScore){bestScore=score;best=candidate}}
+  if(best){event.preventDefault();best.focus();best.scrollIntoView({block:'nearest',inline:'nearest'})}
+ },true);
+})();
+function enterTVLiveFullscreen(video){const box=video.closest('.preview-box'),button=box.querySelector('#fullscreen');box.classList.toggle('is-tv-fullscreen');button.title=box.classList.contains('is-tv-fullscreen')?'Sair da tela cheia':'Tela cheia';button.focus()}
