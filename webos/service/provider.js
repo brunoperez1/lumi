@@ -88,10 +88,13 @@ async function epg(profile, id) {
 }
 
 const latestCache = new Map();
-async function latestMovies(profile, entries) {
+function warmLatestMovies(profile) {
   let cached=latestCache.get(profile.id);
   if(!cached || Date.now()-cached.time>600000){cached={time:Date.now(),promise:request(profile,'get_vod_streams')};latestCache.set(profile.id,cached);cached.promise.catch(()=>latestCache.delete(profile.id));}
-  const list = await cached.promise;
+  return cached.promise;
+}
+async function latestMovies(profile, entries) {
+  const list = await warmLatestMovies(profile);
   if (!Array.isArray(list)) return [];
   const byId = new Map();
   for (const item of entries) {
@@ -107,4 +110,4 @@ async function latestMovies(profile, entries) {
   }
   return result;
 }
-module.exports = { details, epg, latestMovies };
+module.exports = { details, epg, latestMovies, warmLatestMovies };

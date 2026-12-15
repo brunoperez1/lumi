@@ -7,6 +7,8 @@
   "title": "LUMI",
   "icon": "icon.png",
   "largeIcon": "icon.png",
+  "splashBackground": "splash.png",
+  "splashColor": "#0b0b11",
   "resolution": "1920x1080",
   "disableBackHistoryAPI": true
 }

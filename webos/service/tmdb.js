@@ -10,9 +10,10 @@ async function request(endpoint, params = {}, credential = key()) {
   if (credential.startsWith('eyJ')) headers.Authorization = 'Bearer ' + credential;
   else url.searchParams.set('api_key', credential);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  const response = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
-  if (!response.ok) throw new Error('Não foi possível consultar o TMDB.');
-  return response.json();
+  for(let attempt=0;attempt<2;attempt++){
+    try{const response=await fetch(url,{headers,signal:AbortSignal.timeout(12000)});if(!response.ok){const error=new Error('Não foi possível consultar o TMDB.');error.retryable=response.status===429||response.status>=500;throw error}return await response.json()}
+    catch(error){if(attempt||error.retryable===false)throw error;await new Promise(resolve=>setTimeout(resolve,400))}
+  }
 }
 function normalize(s) {
   return String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
@@ -57,10 +58,10 @@ async function full(type,name,providerInfo,season,episode){
  const resolved=await resolve(type,name,providerInfo);if(!resolved)return null;
  const {media,id}=resolved;
  const cacheKey=media+':full:'+id;let core=cache.get(cacheKey);
- if(!core){core=(async()=>{const values=await Promise.allSettled([request(media+'/'+id),request(media+'/'+id+'/videos'),request(media+'/'+id+'/recommendations'),request(media+'/'+id+'/credits')]);const get=i=>values[i]?.status==='fulfilled'?values[i].value:null;const d=get(0);if(!d)throw Error('Dados indisponíveis.');let videos=get(1)?.results||[],overviewLanguage='pt-BR';await Promise.all([!d.overview?request(media+'/'+id,{language:'en-US'}).then(en=>{if(en?.overview){d.overview=en.overview;overviewLanguage='en-US'}}).catch(()=>{}):null,!videos.length?request(media+'/'+id+'/videos',{language:'en-US'}).then(en=>{videos=en?.results||[]}).catch(()=>{}):null]);return {d,videos,related:get(2)?.results||[],credits:get(3)||{},overviewLanguage}})();cache.set(cacheKey,core);core.catch(()=>cache.delete(cacheKey));if(cache.size>100)cache.delete(cache.keys().next().value)}
+ if(!core){core=(async()=>{const values=await Promise.allSettled([request(media+'/'+id),request(media+'/'+id+'/videos'),request(media+'/'+id+'/recommendations'),request(media+'/'+id+'/credits')]);const get=i=>values[i]?.status==='fulfilled'?values[i].value:null;const d=get(0);if(!d)throw Error('Dados indisponíveis.');let videos=get(1)?.results||[],overviewLanguage='pt-BR';await Promise.all([!d.overview?request(media+'/'+id,{language:'en-US'}).then(en=>{if(en?.overview){d.overview=en.overview;overviewLanguage='en-US'}}).catch(()=>{}):null,!videos.length?request(media+'/'+id+'/videos',{language:'en-US'}).then(en=>{videos=en?.results||[]}).catch(()=>{}):null]);return {d,videos,related:get(2)?.results||[],credits:get(3)||{},overviewLanguage,incomplete:values.some(v=>v.status==='rejected')}})();cache.set(cacheKey,core);core.then(result=>{if(result.incomplete&&cache.get(cacheKey)===core)cache.delete(cacheKey)}).catch(()=>{if(cache.get(cacheKey)===core)cache.delete(cacheKey)});if(cache.size>100)cache.delete(cache.keys().next().value)}
  const episodeTask=media==='tv'&&Number.isInteger(season)&&Number.isInteger(episode)?(async()=>{let ep=await request('tv/'+id+'/season/'+season+'/episode/'+episode),language='pt-BR';if(ep&&!ep.overview){try{const en=await request('tv/'+id+'/season/'+season+'/episode/'+episode,{language:'en-US'});if(en?.overview){ep.overview=en.overview;language='en-US'}}catch{}}return {ep,language}})().catch(()=>({ep:null,language:'pt-BR'})):Promise.resolve({ep:null,language:'pt-BR'});
  const [base,epData]=await Promise.all([core,episodeTask]);const {d,videos,related,credits,overviewLanguage}=base,ep=epData.ep,episodeLanguage=epData.language;
- return {backdrop:d.backdrop_path?'https://image.tmdb.org/t/p/w1280'+d.backdrop_path:'',overview:d.overview||'',overviewLanguage,year:(d.release_date||d.first_air_date||'').slice(0,4),runtime:d.runtime||null,rating:d.vote_average||null,voteCount:Number.isFinite(d.vote_count)?d.vote_count:null,genre:(d.genres||[]).map(g=>g.name).join(', '),directors:(credits.crew||[]).filter(c=>c.job==='Director').map(c=>c.name).slice(0,5).join(', '),cast:(credits.cast||[]).slice(0,20).map(c=>({id:c.id,name:c.name,character:c.character||'',photo:c.profile_path?'https://image.tmdb.org/t/p/w185'+c.profile_path:''})),videos:videos.filter(v=>v.site==='YouTube'&&/^[\w-]{11}$/.test(v.key)).slice(0,20).map(v=>({key:v.key,name:v.name,type:v.type})),related:related.slice(0,20).map(x=>({name:x.title||x.name||'',year:(x.release_date||x.first_air_date||'').slice(0,4),id:x.id})),episode:ep?{name:ep.name||'',overview:ep.overview||'',overviewLanguage:episodeLanguage,still:ep.still_path?'https://image.tmdb.org/t/p/w500'+ep.still_path:''}:null};
+ return {incomplete:!!base.incomplete,backdrop:d.backdrop_path?'https://image.tmdb.org/t/p/w1280'+d.backdrop_path:'',overview:d.overview||'',overviewLanguage,year:(d.release_date||d.first_air_date||'').slice(0,4),runtime:d.runtime||null,rating:d.vote_average||null,voteCount:Number.isFinite(d.vote_count)?d.vote_count:null,genre:(d.genres||[]).map(g=>g.name).join(', '),directors:(credits.crew||[]).filter(c=>c.job==='Director').map(c=>c.name).slice(0,5).join(', '),cast:(credits.cast||[]).slice(0,20).map(c=>({id:c.id,name:c.name,character:c.character||'',photo:c.profile_path?'https://image.tmdb.org/t/p/w185'+c.profile_path:''})),videos:videos.filter(v=>v.site==='YouTube'&&/^[\w-]{11}$/.test(v.key)).slice(0,20).map(v=>({key:v.key,name:v.name,type:v.type})),related:related.slice(0,20).map(x=>({name:x.title||x.name||'',year:(x.release_date||x.first_air_date||'').slice(0,4),id:x.id})),episode:ep?{name:ep.name||'',overview:ep.overview||'',overviewLanguage:episodeLanguage,still:ep.still_path?'https://image.tmdb.org/t/p/w500'+ep.still_path:''}:null};
 }
 async function person(id){if(!/^\d+$/.test(String(id)))return null;let p=await request('person/'+id),biographyLanguage='pt-BR';if(!p.biography){try{const en=await request('person/'+id,{language:'en-US'});if(en?.biography){p.biography=en.biography;biographyLanguage='en-US'}}catch{}}return {name:p.name,photo:p.profile_path?'https://image.tmdb.org/t/p/w185'+p.profile_path:'',biography:p.biography||'',biographyLanguage,birthday:p.birthday||'',birthplace:p.place_of_birth||''};}
 async function seasonDetails(name,providerInfo,season){
@@ -78,6 +79,7 @@ async function rating(type,name){
  ratingCache.set(cacheKey,task);task.catch(()=>ratingCache.delete(cacheKey));if(ratingCache.size>1500)ratingCache.delete(ratingCache.keys().next().value);return task;
 }
 const movieListCache = new Map();
+const movieIndexes = new WeakMap();
 async function movieList(kind, entries) {
  if (!['popular','top_rated'].includes(kind) || !key()) return [];
  let cached=movieListCache.get(kind);
@@ -85,12 +87,15 @@ async function movieList(kind, entries) {
   const promise=Promise.all([1,2,3,4,5].map(page=>request('movie/'+kind,{page:String(page)}))).then(pages=>pages.flatMap(p=>p?.results||[]));
   cached={time:Date.now(),promise};movieListCache.set(kind,cached);promise.catch(()=>{if(movieListCache.get(kind)===cached)movieListCache.delete(kind)});
  }
- const results=await cached.promise,index=new Map();
- for(const item of entries){
+ const results=await cached.promise;let state=movieIndexes.get(entries);
+ if(!state||state.length>entries.length){state={length:0,index:new Map()};movieIndexes.set(entries,state)}
+ const index=state.index;
+ for(let i=state.length;i<entries.length;i++){const item=entries[i];
   if(item.category!=='filmes'||/xxx|adult[oa]/i.test(item.group+' '+item.name))continue;
   const name=normalize(item.name);if(!name)continue;
   if(!index.has(name))index.set(name,[]);index.get(name).push(item);
  }
+ state.length=entries.length;
  const matched=[],seen=new Set();
  for(const movie of results){
   const names=[movie.title,movie.original_title].map(normalize).filter(Boolean),candidates=[];

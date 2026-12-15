@@ -62,14 +62,14 @@ http.createServer(async(req,res)=>{try{
   if (action === 'season') {
    const name=u.searchParams.get('name')||'',group=u.searchParams.get('group')||'',season=u.searchParams.get('season');
    if(/xxx|adult[oa]/i.test(group+' '+name)||!/^\d{1,3}$/.test(season||''))return json(res,200,{episodes:[]});
-   const details=await provider.details(profile,'series',streamId,name);
+   const details=await provider.details(profile,'series',streamId,name).catch(()=>null);
    const episodes=await tmdb.seasonDetails(name,details,Number(season));
    return json(res,200,{episodes:episodes||[]});
   }
   if (action === 'full') {
    const type=u.searchParams.get('type'),name=u.searchParams.get('name')||'',group=u.searchParams.get('group')||'';
    if(/xxx|adult[oa]/i.test(group+' '+name))return json(res,200,{details:null,related:[]});
-   const details=await provider.details(profile,type,streamId,name);
+   const details=await provider.details(profile,type,streamId,name).catch(()=>null);
    const seasonRaw=u.searchParams.get('season'),episodeRaw=u.searchParams.get('episode');
    const data=await tmdb.full(type,name,details,seasonRaw!==null?Number(seasonRaw):null,episodeRaw!==null?Number(episodeRaw):null);
    if(!data)return json(res,200,{details:null,related:[]});
@@ -81,7 +81,7 @@ http.createServer(async(req,res)=>{try{
    }
    return json(res,200,{details:data,related:matches});
   }
-  if (action === 'cast') {const type=u.searchParams.get('type'),name=u.searchParams.get('name')||'',group=u.searchParams.get('group')||'';if(/xxx|adult[oa]/i.test(group+' '+name))return json(res,200,{cast:null}); const details=await provider.details(profile,type,streamId,name);return json(res,200,{cast:await tmdb.cast(type,name,details)});}
+  if (action === 'cast') {const type=u.searchParams.get('type'),name=u.searchParams.get('name')||'',group=u.searchParams.get('group')||'';if(/xxx|adult[oa]/i.test(group+' '+name))return json(res,200,{cast:null}); const details=await provider.details(profile,type,streamId,name).catch(()=>null);return json(res,200,{cast:await tmdb.cast(type,name,details)});}
   if (action === 'epg') return json(res,200,{events:await provider.epg(profile,streamId)});
   return json(res,404,{error:'Não encontrado.'});
  }
@@ -96,6 +96,6 @@ http.createServer(async(req,res)=>{try{
   return json(res,200,{items:request.items.map(x=>found.get(key(x))||null)});
  }
  if(u.pathname.startsWith('/api/catalog/')) {const id=u.pathname.split('/')[3]; const p=profiles.find(x=>x.id===id); if(!p)return json(res,404,{error:'Perfil não encontrado.'}); const c=catalogs.get(id)||await load(p); if(u.pathname.endsWith('/tmdb-movies')) return json(res,200,{items:await tmdb.movieList(u.searchParams.get('kind'),c.entries),complete:true}); if(u.pathname.endsWith('/latest')) return json(res,200,{items:await provider.latestMovies(p,c.entries)}); if(u.pathname.endsWith('/groups')) return json(res,200,{complete:true,total:c.entries.length,groups:c.groups.map(({items,...g})=>g)}); if(u.pathname.endsWith('/episodes')) return json(res,200,{episodes:c.episodesByKey.get(u.searchParams.get('key'))||[]}); if(u.pathname.endsWith('/rows')) {const category=u.searchParams.get('category'); return json(res,200,{complete:true,rows:c.groups.filter(g=>g.category===category)});} const cat=u.searchParams.get('category')||'', group=u.searchParams.get('group')||'', q=(u.searchParams.get('q')||'').toLocaleLowerCase('pt-BR'); const filtered=c.entries.filter(x=>(!cat||x.category===cat)&&(!group||x.group===group)&&(!q||x.name.toLocaleLowerCase('pt-BR').includes(q))); const offset=Math.max(0,Number(u.searchParams.get('offset'))||0); return json(res,200,{total:filtered.length,items:filtered.slice(offset,offset+60)}); }
- if(req.method==='GET') {const file=u.pathname==='/'?'index.html':u.pathname.slice(1); if(file==='mpegts.min.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return fs.createReadStream(require.resolve('mpegts.js/dist/mpegts.js')).pipe(res)} if(!['index.html','app.js','vod.js','style.css'].includes(file))return json(res,404,{error:'Não encontrado.'}); const ext=path.extname(file); res.writeHead(200,{'Content-Type':{'.html':'text/html','.css':'text/css','.js':'text/javascript'}[ext]+'; charset=utf-8'}); return fs.createReadStream(path.join(root,file==='index.html'?'public':'webos/app',file)).pipe(res);}
+ if(req.method==='GET') {const file=u.pathname==='/'?'index.html':u.pathname.slice(1); if(file==='mpegts.min.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return fs.createReadStream(require.resolve('mpegts.js/dist/mpegts.js')).pipe(res)} if(!['index.html','app.js','vod.js','style.css','poster-fallback.svg'].includes(file))return json(res,404,{error:'Não encontrado.'}); const ext=path.extname(file); res.writeHead(200,{'Content-Type':{'.html':'text/html','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml'}[ext]+'; charset=utf-8'}); return fs.createReadStream(path.join(root,file==='index.html'?'public':'webos/app',file)).pipe(res);}
  json(res,404,{error:'Não encontrado.'});
  }catch(e){console.error('Falha:',e.message);json(res,500,{error:e.message||'Erro ao carregar.'});}}).listen(4178,'127.0.0.1',()=>console.log('Protótipo disponível em http://127.0.0.1:4178'));
