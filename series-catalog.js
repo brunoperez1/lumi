@@ -7,7 +7,7 @@ function parseEpisode(name) {
 }
 
 function organize(entries) {
-  const result = [], seriesByKey = new Map(), episodesByKey = new Map();
+  const result = [], seriesByKey = new Map(), episodesByKey = new Map(), posterOwners = new Map();
   for (const item of entries) {
     if (item.category !== 'series') { result.push(item); continue; }
     const episode = parseEpisode(item.name);
@@ -18,6 +18,12 @@ function organize(entries) {
     if (!series) {
       const seriesKey = crypto.createHash('sha256').update(identity).digest('hex').slice(0, 24);
       series = { ...item, name: episode.title, seriesKey };
+      if (series.logo) {
+        const name = series.name.toLocaleLowerCase('pt-BR'), owner = posterOwners.get(series.logo);
+        if (!owner) posterOwners.set(series.logo, {name, items:[series], shared:false});
+        else if (owner.shared || owner.name !== name) { if (!owner.shared) { owner.items.forEach(x => { x.logo=''; x.needsPoster=true; }); owner.items=[]; owner.shared=true; } series.logo=''; series.needsPoster=true; }
+        else owner.items.push(series);
+      } else series.needsPoster=true;
       seriesByKey.set(identity, series);
       episodesByKey.set(seriesKey, []);
       result.push(series);

@@ -87,4 +87,24 @@ async function epg(profile, id) {
   return data.epg_listings.map(event => ({ title: decode(event.title), description: decode(event.description), start: Number(event.start_timestamp) || null, end: Number(event.stop_timestamp) || null, now: String(event.now_playing) === '1' }));
 }
 
-module.exports = { details, epg };
+const latestCache = new Map();
+async function latestMovies(profile, entries) {
+  let cached=latestCache.get(profile.id);
+  if(!cached || Date.now()-cached.time>600000){cached={time:Date.now(),promise:request(profile,'get_vod_streams')};latestCache.set(profile.id,cached);cached.promise.catch(()=>latestCache.delete(profile.id));}
+  const list = await cached.promise;
+  if (!Array.isArray(list)) return [];
+  const byId = new Map();
+  for (const item of entries) {
+    if (item.category !== 'filmes' || /xxx|adult[oa]/i.test(item.group+' '+item.name)) continue;
+    const match = item.url.match(/\/(\d+)(?:\.[^/?#]+)?(?:[?#]|$)/);
+    if (match) byId.set(match[1], item);
+  }
+  const seen = new Set(), result = [];
+  for (const movie of list.filter(x => Number(x.added)>0).sort((a,b) => Number(b.added)-Number(a.added))) {
+    const item=byId.get(String(movie.stream_id)); if (!item) continue;
+    const name=normalize(item.name); if (!name || seen.has(name)) continue;
+    seen.add(name); result.push(item); if (result.length===10) break;
+  }
+  return result;
+}
+module.exports = { details, epg, latestMovies };

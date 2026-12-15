@@ -56,6 +56,8 @@ function itemId(x){try{return (new URL(x.url).pathname.split('/').pop().match(/^
 async function invoke(payload){
  const profile=payload.profile,route=payload.route,query=payload.query||{},body=payload.body||{};
  if(!profile||!profile.id||!profile.url)throw Error('Perfil não encontrado.');
+ if(route==='tmdb-movies'){const c=await catalog(profile);if(!c.complete)return {items:[],complete:false};return {items:await tmdb.movieList(query.kind,c.entries),complete:true}}
+ if(route==='latest'){const c=await catalog(profile);return {items:await provider.latestMovies(profile,c.entries)}}
  if(route==='groups'){const c=await catalog(profile);return {total:c.entries.length,groups:c.groups.map(({items,...g})=>g),complete:c.complete,failed:c.failed}}
  if(route==='rows'){const c=await catalog(profile);return {rows:c.groups.filter(g=>g.category===query.category),complete:c.complete}}
  if(route==='episodes'){const c=await catalog(profile),record=c.episodesByKey.get(query.key);if(!record)return {episodes:[]};return {episodes:record.episodes.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(e=>({...record.parent,name:record.parent.name+' S'+String(e[0]).padStart(2,'0')+'E'+String(e[1]).padStart(2,'0')+(e[2]?' '+e[2]:''),url:/^https?:\/\//i.test(e[3])?e[3]:record.base+e[3],logo:e[4]||record.parent.logo,seriesKey:undefined,season:e[0],episode:e[1],episodeTitle:e[2]}))}}
@@ -64,6 +66,7 @@ async function invoke(payload){
  if(route==='details')return {details:await provider.details(profile,query.type,query.id,query.name||'')};
  if(route==='epg')return {events:await provider.epg(profile,query.id)};
  if(route==='person')return {person:await tmdb.person(query.person||'')};
+ if(route==='rating')return {rating:/xxx|adult[oa]/i.test((query.group||'')+' '+(query.name||''))?null:await tmdb.rating(query.type,query.name||'')};
  if(route==='poster')return {poster:await tmdb.poster(query.type,query.name||'')};
  if(route==='season'){if(/xxx|adult[oa]/i.test((query.group||'')+' '+(query.name||'')))return {episodes:[]};const info=await provider.details(profile,'series',query.id,query.name||'');return {episodes:await tmdb.seasonDetails(query.name,info,Number(query.season))||[]}}
  if(route==='cast'||route==='full'){

@@ -89,7 +89,7 @@ async function loadVodInfo(pageId){
   const ep=d.episode;if(ep?.name&&Number.isInteger(selected.episode))label.textContent='Temporada '+selected.season+' · Episódio '+selected.episode+' — '+ep.name;
   const plot=ep?.overview||source?.plot||d.overview||'Sinopse indisponível.',english=ep?.overview?ep.overviewLanguage==='en-US':!source?.plot&&d.overviewLanguage==='en-US';
   document.querySelector('.vod-plot').textContent=(english?'Sinopse em inglês: ':'')+plot;
-  const meta=[d.year||source?.year?.slice(0,4),d.runtime?d.runtime+' min':'',d.rating?'★ '+Number(d.rating).toFixed(1):''].filter(Boolean).join('  ·  ');
+  const meta=[d.year||source?.year?.slice(0,4),d.runtime?d.runtime+' min':'',d.rating?'\u2b50 '+Number(d.rating).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1})+(d.voteCount!=null?' \u00b7 '+Number(d.voteCount).toLocaleString('pt-BR')+' '+(d.voteCount===1?'avalia\u00e7\u00e3o':'avalia\u00e7\u00f5es'):''):''].filter(Boolean).join('  \u00b7  ');
   document.querySelector('.vod-meta').innerHTML='<span>'+esc(meta)+'</span>'+(d.genre||source?.genre?'<p><strong>Gênero:</strong> '+esc(d.genre||source.genre)+'</p>':'')+(d.directors||source?.director?'<p><strong>Direção:</strong> '+esc(d.directors||source.director)+'</p>':'');
   if(d.backdrop)document.querySelector('.vod-background').style.backgroundImage='linear-gradient(180deg,rgba(9,10,14,.58),#090a0e 90%),url("'+d.backdrop+'")';
   drawVodExtras(d,result?.related||[]);

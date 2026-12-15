@@ -75,6 +75,12 @@
   if(event.data.type==='lumi-trailer-error'){const feedback=box.querySelector('.trailer-feedback');if(feedback)feedback.textContent='Este trailer não pôde ser reproduzido aqui. Você pode tentar no YouTube da TV.'}
  });
  window.addEventListener('blur',function(){setTimeout(function(){const box=document.querySelector('.trailer-overlay');if(!box)return;const frame=box.querySelector('iframe');if(document.activeElement===frame){const button=box.querySelector('[data-trailer-toggle]');if(button)button.focus({preventScroll:true})}},0)});
+ function revealShelfHeading(element){
+  const shelf=element.closest('.shelf'),heading=shelf&&shelf.querySelector('.shelf-head');if(!heading)return;
+  const header=document.querySelector('.shell > header'),headerBottom=header?header.getBoundingClientRect().bottom:0;
+  const top=heading.getBoundingClientRect().top,limit=Math.max(0,headerBottom)+12;
+  if(top<limit)window.scrollBy(0,top-limit);
+ }
  function isVisible(el){const r=el.getBoundingClientRect(),s=getComputedStyle(el);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'&&!el.disabled}
  document.addEventListener('keydown',function(event){
   if(document.querySelector('.vod-player.is-tv-fullscreen')&&typeof window.lumiPlayerReveal==='function'){window.lumiPlayerReveal(event);if(event.defaultPrevented)return}
@@ -83,16 +89,50 @@
    event.preventDefault();event.stopPropagation();
    const current=document.activeElement;if(current&&/INPUT|TEXTAREA/.test(current.tagName)&&current.type!=='range'&&!current.readOnly){current.blur();return}
    const fullscreen=document.querySelector('.vod-player.is-tv-fullscreen');if(fullscreen){fullscreen.classList.remove('is-tv-fullscreen');const button=fullscreen.querySelector('.tv-player-surface');if(button){button.hidden=false;button.focus()}return}
-   const liveFullscreen=document.querySelector('.preview-box.is-tv-fullscreen');if(liveFullscreen){liveFullscreen.classList.remove('is-tv-fullscreen');const button=liveFullscreen.querySelector('#fullscreen');if(button){button.title='Tela cheia';button.focus()}return}
+   const liveFullscreen=document.querySelector('.preview-box.is-tv-fullscreen');if(liveFullscreen){hideLiveControls(liveFullscreen);liveFullscreen.classList.remove('is-tv-fullscreen');const button=liveFullscreen.querySelector('#fullscreen');if(button){button.title='Tela cheia';button.focus()}return}
    const overlay=document.querySelector('.overlay');if(overlay){const target=overlay.returnFocus;overlay.remove();if(target&&target.isConnected)target.focus();return}
    if(typeof vodState!=='undefined'&&vodState){leaveVod();return}
    if(category==='area'&&areaType){areaType='';renderArea();return}
-   if(profile&&(group||query)){group='';query='';refresh();return}
+   if(profile&&(group||query||category==='tv'&&liveFavorites)){group='';query='';liveFavorites=false;refresh();return}
    if(profile){showProfiles();return}
    if(window.webOS&&webOS.platformBack)webOS.platformBack();return;
   }
+  const liveFullscreen=document.querySelector('.preview-box.is-tv-fullscreen');
+  if(liveFullscreen){const arrow=['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)||[37,38,39,40].includes(event.keyCode),ok=event.key==='Enter'||event.key===' '||event.keyCode===13,hidden=liveFullscreen.querySelector('.live-fullscreen-controls')?.classList.contains('controls-hidden');if(arrow||(ok&&hidden)){event.preventDefault();event.stopPropagation();revealLiveControls(liveFullscreen);return}if(ok&&!hidden&&document.activeElement!==liveFullscreen.querySelector('.live-reload')){event.preventDefault();revealLiveControls(liveFullscreen);return}}
   const dirs={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]},codes={37:[-1,0],39:[1,0],38:[0,-1],40:[0,1]};const dir=dirs[event.key]||codes[event.keyCode];if(!dir)return;
   const current=document.activeElement;
+  if(category==='tv'&&current&&!document.querySelector('.overlay')&&!document.querySelector('.preview-box.is-tv-fullscreen')){
+   const categories=[...document.querySelectorAll('[data-live-group]')],channels=[...document.querySelectorAll('[data-live]')],categoryIndex=categories.indexOf(current),channelIndex=channels.indexOf(current);
+   const selectedCategory=categories.find(x=>x.classList.contains('selected'))||categories[0],selectedChannel=channels.find(x=>x.classList.contains('selected'))||channels[0],favorite=document.querySelector('#live-favorite:not([hidden])'),player=document.querySelector('#fullscreen'),search=document.querySelector('.live-categories #search');
+   let target=null,handled=false;
+   if(current===search&&current.readOnly&&dir[1]>0){target=categories[0];handled=true}
+   else if(categoryIndex>=0){handled=true;if(dir[1])target=categories[categoryIndex+dir[1]]||(dir[1]<0?search:null);else if(dir[0]>0)target=selectedChannel}
+   else if(channelIndex>=0){handled=true;if(dir[1])target=channels[channelIndex+dir[1]]||(dir[1]<0?(favorite||player):document.querySelector('#more'));else if(dir[0]<0)target=selectedCategory}
+   else if(current===favorite){handled=true;if(dir[0]<0)target=selectedCategory;else if(dir[0]>0)target=player;else if(dir[1]>0)target=selectedChannel}
+   else if(current===player){handled=true;if(dir[0]<0)target=favorite||selectedCategory;else if(dir[1]>0)target=selectedChannel}
+   if(target){event.preventDefault();target.focus({preventScroll:true});target.scrollIntoView({block:'nearest',inline:'nearest'});return}
+   if(handled){event.preventDefault();return}
+  }
+  const latest=document.querySelector('.latest-hero'), latestOpen=latest&&latest.querySelector('.latest-open');
+  if(current&&current.matches('[data-category="filmes"].active')&&dir[1]===1){const search=document.querySelector('#search');if(search){event.preventDefault();search.focus();search.scrollIntoView({block:'nearest'});return}}
+  if(current&&current.id==='search'&&!current.readOnly)return;
+  if(latestOpen&&current&&(current.id==='search'||current.id==='group')&&dir[1]===1){event.preventDefault();latestOpen.focus();latestOpen.scrollIntoView({block:'nearest'});return}
+  if(latestOpen&&current&&current.id==='search'&&dir[0]===1){const group=document.querySelector('#group');if(group){event.preventDefault();group.focus();return}}
+  if(latestOpen&&current&&current.id==='group'&&dir[0]===-1){const search=document.querySelector('#search');if(search){event.preventDefault();search.focus();return}}
+  if(latestOpen&&current===latestOpen){
+   if(dir[0]){event.preventDefault();latest.querySelector(dir[0]<0?'.latest-prev':'.latest-next').click();return}
+   if(dir[1]<0){const search=document.querySelector('#search');if(search){event.preventDefault();search.focus();search.scrollIntoView({block:'nearest'});return}}
+   if(dir[1]>0){const next=document.querySelector('.content .shelf button, .content .grid button');if(next){event.preventDefault();next.focus({preventScroll:true});next.scrollIntoView({block:'nearest'});revealShelfHeading(next);return}}
+  }
+  const seasonSelect=document.querySelector('.vod-episodes .season-select');
+  if(seasonSelect&&current&&!document.querySelector('.overlay')){
+   let target=null;
+   if(current.classList.contains('vod-start')&&dir[1]===1)target=seasonSelect;
+   else if(current===seasonSelect&&dir[1]===1)target=document.querySelector('.vod-episodes .episode-item:not([disabled])');
+   else if(current===seasonSelect&&dir[1]===-1)target=document.querySelector('.vod-start:not([disabled])');
+   else if(current===document.querySelector('.vod-episodes .episode-item:not([disabled])')&&dir[1]===-1)target=seasonSelect;
+   if(target){event.preventDefault();target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});return}
+  }
   if(current&&current.tagName==='SELECT')event.preventDefault();
   const fullPlayer=document.querySelector('.vod-player.is-tv-fullscreen');
   if(fullPlayer){
@@ -110,12 +150,12 @@
   if(current&&current.classList.contains('vod-back')&&dir[1]===1){const target=document.querySelector('.tv-player-play:not([hidden])')||document.querySelector('.tv-player-surface:not([hidden])');if(target){event.preventDefault();target.focus();target.scrollIntoView({block:'nearest'});return}}
   if(current&&(current.classList.contains('tv-player-play')||current.classList.contains('tv-player-surface'))&&dir[1]===-1){const target=document.querySelector('.vod-back');if(target){event.preventDefault();target.focus();target.scrollIntoView({block:'nearest'});return}}
   const scope=document.querySelector('.overlay')||document.querySelector('.trailer-overlay')||app;
-  const candidates=[...scope.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),video[controls],[tabindex="0"]')].filter(isVisible);
+  const candidates=[...scope.querySelectorAll('button:not([disabled]):not([tabindex="-1"]),input:not([disabled]),select:not([disabled]),video[controls],[tabindex="0"]')].filter(isVisible);
   if(!candidates.length)return;const r=current&&current!==document.body?current.getBoundingClientRect():null;
   if(!r||!r.width){event.preventDefault();const near=candidates.find(x=>{const a=x.getBoundingClientRect();return a.top>=0&&a.top<innerHeight})||candidates[0];near.focus();return}
   const cx=r.left+r.width/2,cy=r.top+r.height/2;let best=null,bestScore=Infinity;
   for(const candidate of candidates){if(candidate===current)continue;const b=candidate.getBoundingClientRect(),dx=b.left+b.width/2-cx,dy=b.top+b.height/2-cy;const primary=dir[0]?dx*dir[0]:dy*dir[1],secondary=Math.abs(dir[0]?dy:dx);if(primary<=2)continue;const score=primary+secondary*2.4;if(score<bestScore){bestScore=score;best=candidate}}
-  if(best){event.preventDefault();best.focus();best.scrollIntoView({block:'nearest',inline:'nearest'})}
+  if(best){event.preventDefault();best.focus({preventScroll:true});best.scrollIntoView({block:'nearest',inline:'nearest'});if(dir[1])revealShelfHeading(best)}
  },true);
 })();
-function enterTVLiveFullscreen(video){const box=video.closest('.preview-box'),button=box.querySelector('#fullscreen');box.classList.toggle('is-tv-fullscreen');button.title=box.classList.contains('is-tv-fullscreen')?'Sair da tela cheia':'Tela cheia';button.focus()}
+function enterTVLiveFullscreen(video){const box=video.closest('.preview-box'),button=box.querySelector('#fullscreen');hideLiveControls(box);box.classList.add('is-tv-fullscreen');button.title='Sair da tela cheia';button.focus({preventScroll:true})}

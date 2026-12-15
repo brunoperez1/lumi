@@ -60,7 +60,7 @@ async function full(type,name,providerInfo,season,episode){
  if(!core){core=(async()=>{const values=await Promise.allSettled([request(media+'/'+id),request(media+'/'+id+'/videos'),request(media+'/'+id+'/recommendations'),request(media+'/'+id+'/credits')]);const get=i=>values[i]?.status==='fulfilled'?values[i].value:null;const d=get(0);if(!d)throw Error('Dados indisponíveis.');let videos=get(1)?.results||[],overviewLanguage='pt-BR';await Promise.all([!d.overview?request(media+'/'+id,{language:'en-US'}).then(en=>{if(en?.overview){d.overview=en.overview;overviewLanguage='en-US'}}).catch(()=>{}):null,!videos.length?request(media+'/'+id+'/videos',{language:'en-US'}).then(en=>{videos=en?.results||[]}).catch(()=>{}):null]);return {d,videos,related:get(2)?.results||[],credits:get(3)||{},overviewLanguage}})();cache.set(cacheKey,core);core.catch(()=>cache.delete(cacheKey));if(cache.size>100)cache.delete(cache.keys().next().value)}
  const episodeTask=media==='tv'&&Number.isInteger(season)&&Number.isInteger(episode)?(async()=>{let ep=await request('tv/'+id+'/season/'+season+'/episode/'+episode),language='pt-BR';if(ep&&!ep.overview){try{const en=await request('tv/'+id+'/season/'+season+'/episode/'+episode,{language:'en-US'});if(en?.overview){ep.overview=en.overview;language='en-US'}}catch{}}return {ep,language}})().catch(()=>({ep:null,language:'pt-BR'})):Promise.resolve({ep:null,language:'pt-BR'});
  const [base,epData]=await Promise.all([core,episodeTask]);const {d,videos,related,credits,overviewLanguage}=base,ep=epData.ep,episodeLanguage=epData.language;
- return {backdrop:d.backdrop_path?'https://image.tmdb.org/t/p/w1280'+d.backdrop_path:'',overview:d.overview||'',overviewLanguage,year:(d.release_date||d.first_air_date||'').slice(0,4),runtime:d.runtime||null,rating:d.vote_average||null,genre:(d.genres||[]).map(g=>g.name).join(', '),directors:(credits.crew||[]).filter(c=>c.job==='Director').map(c=>c.name).slice(0,5).join(', '),cast:(credits.cast||[]).slice(0,20).map(c=>({id:c.id,name:c.name,character:c.character||'',photo:c.profile_path?'https://image.tmdb.org/t/p/w185'+c.profile_path:''})),videos:videos.filter(v=>v.site==='YouTube'&&/^[\w-]{11}$/.test(v.key)).slice(0,20).map(v=>({key:v.key,name:v.name,type:v.type})),related:related.slice(0,20).map(x=>({name:x.title||x.name||'',year:(x.release_date||x.first_air_date||'').slice(0,4),id:x.id})),episode:ep?{name:ep.name||'',overview:ep.overview||'',overviewLanguage:episodeLanguage,still:ep.still_path?'https://image.tmdb.org/t/p/w500'+ep.still_path:''}:null};
+ return {backdrop:d.backdrop_path?'https://image.tmdb.org/t/p/w1280'+d.backdrop_path:'',overview:d.overview||'',overviewLanguage,year:(d.release_date||d.first_air_date||'').slice(0,4),runtime:d.runtime||null,rating:d.vote_average||null,voteCount:Number.isFinite(d.vote_count)?d.vote_count:null,genre:(d.genres||[]).map(g=>g.name).join(', '),directors:(credits.crew||[]).filter(c=>c.job==='Director').map(c=>c.name).slice(0,5).join(', '),cast:(credits.cast||[]).slice(0,20).map(c=>({id:c.id,name:c.name,character:c.character||'',photo:c.profile_path?'https://image.tmdb.org/t/p/w185'+c.profile_path:''})),videos:videos.filter(v=>v.site==='YouTube'&&/^[\w-]{11}$/.test(v.key)).slice(0,20).map(v=>({key:v.key,name:v.name,type:v.type})),related:related.slice(0,20).map(x=>({name:x.title||x.name||'',year:(x.release_date||x.first_air_date||'').slice(0,4),id:x.id})),episode:ep?{name:ep.name||'',overview:ep.overview||'',overviewLanguage:episodeLanguage,still:ep.still_path?'https://image.tmdb.org/t/p/w500'+ep.still_path:''}:null};
 }
 async function person(id){if(!/^\d+$/.test(String(id)))return null;let p=await request('person/'+id),biographyLanguage='pt-BR';if(!p.biography){try{const en=await request('person/'+id,{language:'en-US'});if(en?.biography){p.biography=en.biography;biographyLanguage='en-US'}}catch{}}return {name:p.name,photo:p.profile_path?'https://image.tmdb.org/t/p/w185'+p.profile_path:'',biography:p.biography||'',biographyLanguage,birthday:p.birthday||'',birthplace:p.place_of_birth||''};}
 async function seasonDetails(name,providerInfo,season){
@@ -70,4 +70,37 @@ async function seasonDetails(name,providerInfo,season){
  if(episodes.some(e=>!e.overview)){try{english=(await request('tv/'+resolved.id+'/season/'+season,{language:'en-US'}))?.episodes||[]}catch{}}
  return episodes.map(e=>{const en=english.find(x=>x.episode_number===e.episode_number);return {episode:e.episode_number,name:e.name||en?.name||'',overview:e.overview||en?.overview||'',overviewLanguage:e.overview?'pt-BR':en?.overview?'en-US':'',still:e.still_path?'https://image.tmdb.org/t/p/w300'+e.still_path:''}});
 }
-module.exports = { cast,full,person,normalize,seasonDetails,poster };
+const ratingCache=new Map();
+async function rating(type,name){
+ const media=type==='filmes'?'movie':type==='series'?'tv':'';if(!media||!key())return null;
+ const cacheKey=media+'|'+name;if(ratingCache.has(cacheKey))return ratingCache.get(cacheKey);
+ const task=(async()=>{const title=String(name||'').replace(/\[[^\]]*\]/g,' ').replace(/\b(?:19|20)\d{2}\b/g,' ').replace(/\b(?:4k|uhd|fhd|hd|hdr|dublado|legendado)\b/gi,' ').replace(/[()]/g,' ').trim();if(!title)return null;const data=await request('search/'+media,{query:title,include_adult:'false'});const year=String(name).match(/\b(?:19|20)\d{2}\b/)?.[0];const found=(data?.results||[]).filter(x=>[x.title,x.original_title,x.name,x.original_name].some(n=>n&&normalize(n)===normalize(title))&&(!year||String(x.release_date||x.first_air_date||'').startsWith(year)));if(found.length!==1||!found[0].vote_count||!Number.isFinite(found[0].vote_average))return null;return {rating:found[0].vote_average,voteCount:found[0].vote_count}})();
+ ratingCache.set(cacheKey,task);task.catch(()=>ratingCache.delete(cacheKey));if(ratingCache.size>1500)ratingCache.delete(ratingCache.keys().next().value);return task;
+}
+const movieListCache = new Map();
+async function movieList(kind, entries) {
+ if (!['popular','top_rated'].includes(kind) || !key()) return [];
+ let cached=movieListCache.get(kind);
+ if(!cached||Date.now()-cached.time>900000){
+  const promise=Promise.all([1,2,3,4,5].map(page=>request('movie/'+kind,{page:String(page)}))).then(pages=>pages.flatMap(p=>p?.results||[]));
+  cached={time:Date.now(),promise};movieListCache.set(kind,cached);promise.catch(()=>{if(movieListCache.get(kind)===cached)movieListCache.delete(kind)});
+ }
+ const results=await cached.promise,index=new Map();
+ for(const item of entries){
+  if(item.category!=='filmes'||/xxx|adult[oa]/i.test(item.group+' '+item.name))continue;
+  const name=normalize(item.name);if(!name)continue;
+  if(!index.has(name))index.set(name,[]);index.get(name).push(item);
+ }
+ const matched=[],seen=new Set();
+ for(const movie of results){
+  const names=[movie.title,movie.original_title].map(normalize).filter(Boolean),candidates=[];
+  for(const name of new Set(names))for(const item of index.get(name)||[])if(!candidates.includes(item))candidates.push(item);
+  const year=String(movie.release_date||'').slice(0,4),compatible=candidates.filter(item=>{const y=String(item.name).match(/\b(?:19|20)\d{2}\b/)?.[0];return !year||!y||year===y});
+  if(!compatible.length)continue;
+  const labels=new Set(compatible.map(item=>normalize(item.name)));if(labels.size!==1)continue;
+  const identity=normalize(movie.title||movie.original_title);if(seen.has(identity))continue;
+  seen.add(identity);matched.push({...compatible[0],tmdbRating:movie.vote_count>0?movie.vote_average:null});if(matched.length===20)break;
+ }
+ return matched;
+}
+module.exports = { cast,full,person,normalize,seasonDetails,poster,movieList,rating };
